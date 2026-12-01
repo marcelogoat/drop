@@ -399,7 +399,7 @@ td .sub { color: var(--muted); font-size: 12px; }
         <div class="card">
           <div class="card-h"><h3>Últimos pedidos</h3><button class="btn btn-sm" style="margin-left:auto" data-goto="orders">Ver todos</button></div>
           <div class="card-b" style="padding:12px 0 0">
-            <div class="table-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Total</th><th>Status</th><th>PIX</th><th>Compr.</th></tr></thead><tbody id="recent-body"></tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Total</th><th>Status</th><th>PIX</th></tr></thead><tbody id="recent-body"></tbody></table></div>
           </div>
         </div>
         <div class="card">
@@ -426,7 +426,6 @@ td .sub { color: var(--muted); font-size: 12px; }
         <div class="filters">
           <input class="input search" id="f-q" placeholder="Buscar por pedido, nome, e-mail, CPF, telefone ou rastreio">
           <select class="select" id="f-copied"><option value="">PIX copiado: todos</option><option value="true">Copiou o PIX</option><option value="false">Não copiou</option></select>
-          <select class="select" id="f-receipt"><option value="">Comprovante: todos</option><option value="true">Com comprovante</option><option value="false">Sem comprovante</option></select>
           <select class="select" id="f-fulfillment"><option value="">Envio: todos</option><option value="novo">Novo</option><option value="separando">Separando</option><option value="enviado">Enviado</option><option value="entregue">Entregue</option><option value="cancelado">Cancelado</option></select>
           <input class="input" type="date" id="f-from" title="De">
           <input class="input" type="date" id="f-to" title="Até">
@@ -437,7 +436,7 @@ td .sub { color: var(--muted); font-size: 12px; }
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Pedido</th><th>Data</th><th>Cliente</th><th>Local</th><th>Total</th><th>Pagamento</th><th title="Cliente copiou o código PIX">PIX copiado</th><th>Comprovante</th><th>Envio</th></tr></thead>
+            <thead><tr><th>Pedido</th><th>Data</th><th>Cliente</th><th>Local</th><th>Total</th><th>Pagamento</th><th title="Cliente copiou o código PIX">PIX copiado</th><th>Envio</th></tr></thead>
             <tbody id="orders-body"></tbody>
           </table>
         </div>
@@ -772,7 +771,6 @@ td .sub { color: var(--muted); font-size: 12px; }
       kpi('ic-violet', ICON.ticket, 'Ticket médio', brl(k.avgTicket), `Garantia VIP em ${pct(k.bumpRate)} dos pedidos`),
       kpi('ic-amber', ICON.users, 'Visitantes únicos', int(k.visitors), `Conversão ${pct(k.conversion)} (visita → pago)`),
       kpi('ic-blue', ICON.copy, 'Copiaram o PIX', int(k.copied), k.orders ? `${pct(k.copied / k.orders)} dos pedidos gerados` : '—'),
-      kpi('ic-violet', ICON.file, 'Comprovantes recebidos', int(k.receipts), k.receiptsUnpaid ? `<span style="color:var(--amber);font-weight:600">${int(k.receiptsUnpaid)} aguardando conferência</span>` : 'Nenhum pendente'),
       kpi('ic-red', ICON.truck, 'A enviar', int(k.toShip), 'Pagos com envio “novo” ou “separando”'),
       kpi('ic-green', ICON.clock, 'Online agora', `<span id="kpi-live">${int(liveTotal)}</span>`, `<a href="#live" data-goto="live">Ver quem está no site →</a>`),
     ].join('');
@@ -803,8 +801,7 @@ td .sub { color: var(--muted); font-size: 12px; }
         <td class="num">${brl(o.total)}</td>
         <td>${statusBadge(o.status)}</td>
         <td>${copiedFlag(o)}</td>
-        <td>${receiptFlag(o)}</td>
-      </tr>`).join('') : `<tr><td colspan="6" class="empty">Nenhum pedido no período.</td></tr>`;
+      </tr>`).join('') : `<tr><td colspan="5" class="empty">Nenhum pedido no período.</td></tr>`;
 
     const src = Object.entries(s.bySource).sort((a, b) => b[1].revenue - a[1].revenue || b[1].orders - a[1].orders);
     $('#sources-body').innerHTML = src.length ? src.map(([k2, v]) => `
@@ -873,14 +870,14 @@ td .sub { color: var(--muted); font-size: 12px; }
   });
   let qTimer;
   $('#f-q').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { filters.page = 1; loadOrders(); }, 300); };
-  ['#f-copied', '#f-receipt', '#f-fulfillment', '#f-from', '#f-to'].forEach(s => $(s).onchange = () => { filters.page = 1; loadOrders(); });
+  ['#f-copied', '#f-fulfillment', '#f-from', '#f-to'].forEach(s => $(s).onchange = () => { filters.page = 1; loadOrders(); });
   $('#prev-page').onclick = () => { if (filters.page > 1) { filters.page--; loadOrders(); } };
   $('#next-page').onclick = () => { if (filters.page * PER < ordersTotal) { filters.page++; loadOrders(); } };
 
   async function loadOrders() {
     const qs = new URLSearchParams({
       page: filters.page, per: PER, status: filters.status, q: $('#f-q').value.trim(),
-      copied: $('#f-copied').value, receipt: $('#f-receipt').value, fulfillment: $('#f-fulfillment').value,
+      copied: $('#f-copied').value, fulfillment: $('#f-fulfillment').value,
       from: $('#f-from').value, to: $('#f-to').value, metodo: 'pix',
     });
     const d = await api('/admin/orders?' + qs);
@@ -894,9 +891,8 @@ td .sub { color: var(--muted); font-size: 12px; }
         <td class="num">${brl(o.total)}</td>
         <td>${statusBadge(o.status)}${o.paidAt && o.status === 'paid' ? `<div class="sub">${dt(o.paidAt)}</div>` : ''}</td>
         <td>${copiedFlag(o)}</td>
-        <td>${receiptFlag(o)}</td>
         <td>${fulfillBadge(o.fulfillment)}${o.tracking ? `<div class="sub">${esc(o.tracking)}</div>` : ''}</td>
-      </tr>`).join('') : `<tr><td colspan="9" class="empty">Nenhum pedido encontrado com esses filtros.</td></tr>`;
+      </tr>`).join('') : `<tr><td colspan="8" class="empty">Nenhum pedido encontrado com esses filtros.</td></tr>`;
     const from = d.total ? (d.page - 1) * d.per + 1 : 0;
     $('#pager-info').textContent = `${from}–${Math.min(d.page * d.per, d.total)} de ${int(d.total)} pedidos`;
     $('#prev-page').disabled = d.page <= 1;
@@ -977,8 +973,6 @@ td .sub { color: var(--muted); font-size: 12px; }
 
     $('#d-sub').innerHTML = `${dtFull(o.createdAt)} · ${statusBadge(o.status)}`;
     $('#d-body').innerHTML = `
-      ${o.receipt && o.status !== 'paid' ? `<div class="notice warn">O cliente anexou comprovante, mas o pagamento ainda não foi confirmado pelo gateway. Confira o extrato antes de marcar como pago.</div>` : ''}
-
       <div class="card"><div class="card-b">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <div><div class="muted">Total</div><div style="font-size:24px;font-weight:750" class="num">${brl(o.total)}</div></div>
@@ -1016,17 +1010,6 @@ td .sub { color: var(--muted); font-size: 12px; }
           <dt>Endereço</dt><dd>${esc(addr) || '—'} ${addr ? `<button class="btn btn-sm" style="margin-left:6px" data-copy="${esc(`${c.nome}\n${addr.replace(/ · /g, '\n')}`)}">Copiar</button>` : ''}</dd>
           ${utm.length ? `<dt>Origem</dt><dd>${utm.map(([k, v]) => `<span class="badge b-gray" style="margin:0 4px 4px 0">${esc(k)}: ${esc(v)}</span>`).join('')}</dd>` : ''}
         </dl>
-      </div></div>
-
-      <div class="card"><div class="card-h"><h3>Comprovante</h3>${o.receipt ? `<span class="muted">${esc(o.receipt.name)} · ${Math.max(1, Math.round(o.receipt.size / 1024))} KB · ${dt(o.receipt.uploadedAt)}</span>` : ''}</div><div class="card-b">
-        ${o.receipt ? `
-          <div class="receipt-preview">${o.receipt.type === 'application/pdf'
-            ? `<iframe src="${receiptUrl}" title="Comprovante"></iframe>`
-            : `<a href="${receiptUrl}" target="_blank" rel="noopener"><img src="${receiptUrl}" alt="Comprovante do pedido"></a>`}</div>
-          <div class="actions-row" style="margin-top:10px">
-            <a class="btn btn-sm" href="${receiptUrl}" target="_blank" rel="noopener">Abrir em nova aba</a>
-            <a class="btn btn-sm" href="${receiptUrl}?download=1">Baixar</a>
-          </div>` : `<div class="muted">O cliente ainda não anexou comprovante.</div>`}
       </div></div>
 
       <div class="card"><div class="card-h"><h3>Envio</h3></div><div class="card-b">
