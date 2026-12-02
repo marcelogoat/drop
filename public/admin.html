@@ -979,6 +979,7 @@ td .sub { color: var(--muted); font-size: 12px; }
           <div style="margin-left:auto" class="actions-row">
             ${o.status !== 'paid' ? `<button class="btn btn-green btn-sm" data-act="paid">Marcar como pago</button>` : `<button class="btn btn-sm" data-act="unpaid">Desmarcar pagamento</button>`}
             ${o.pixId ? `<button class="btn btn-sm" data-act="sync">Consultar na Veno</button>` : ''}
+            ${o.pixId ? `<button class="btn btn-sm" data-act="pixdebug">Diagnóstico Veno</button>` : ''}
             ${o.status !== 'canceled' && o.status !== 'paid' ? `<button class="btn btn-sm btn-danger" data-act="cancel">Cancelar</button>` : ''}
           </div>
         </div>
@@ -1055,6 +1056,21 @@ td .sub { color: var(--muted); font-size: 12px; }
         const r = await api('/admin/orders/' + encodeURIComponent(o.id) + '/sync', { method: 'POST' });
         toast('Status na Veno: ' + (r.gatewayStatus || 'desconhecido'), r.changed ? 'Pedido atualizado.' : 'Nada mudou.', r.changed ? 'green' : '');
         renderOrder(await api('/admin/orders/' + encodeURIComponent(o.id)));
+      } else if (act === 'pixdebug') {
+        const r = await api('/admin/pix-debug/' + encodeURIComponent(o.pixId));
+        const txt = JSON.stringify(r, null, 2);
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:18px;';
+        ov.innerHTML = `<div style="background:#1b1f27;border:1px solid #333;border-radius:12px;max-width:660px;width:100%;padding:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:#fff;"><strong>Diagnóstico Veno · PIX ${esc(o.pixId)}</strong><button id="dbg-close" class="btn btn-sm">Fechar</button></div>
+          <textarea readonly style="width:100%;height:340px;font-family:monospace;font-size:12px;background:#0d0f13;color:#7CFC9B;border:1px solid #333;border-radius:8px;padding:10px;">${esc(txt)}</textarea>
+          <div style="margin-top:8px;"><button id="dbg-copy" class="btn btn-sm btn-primary">Copiar tudo</button></div>
+        </div>`;
+        document.body.appendChild(ov);
+        ov.querySelector('#dbg-close').onclick = () => ov.remove();
+        ov.querySelector('#dbg-copy').onclick = () => { const t = ov.querySelector('textarea'); t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) {} toast('Copiado', 'Cole aqui no chat.', 'green'); };
+        btn.disabled = false;
+        return;
       }
       refreshCurrent();
     } catch (err) {

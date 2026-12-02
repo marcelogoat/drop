@@ -524,8 +524,9 @@ app.get(['/api/pix/:id/status', '/pix/:id/status'], async (req, res) => {
 app.get(['/api/admin/pix-debug/:id', '/admin/pix-debug/:id'], panel.requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const charge = await fetchVenoCharge(id);
-    const st = await fetchVenoStatus(id);
+    let charge = null, st = { ok: false, data: {} };
+    try { charge = await fetchVenoCharge(id); } catch (e) { /* já retorna null */ }
+    try { st = await fetchVenoStatus(id); } catch (e) { st = { ok: false, data: { erro: e.message } }; }
     res.json({
       id,
       charge: charge ? {
