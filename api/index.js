@@ -206,12 +206,16 @@ app.post(['/api/pix/criar', '/pix/criar'], async (req, res) => {
     let pixCopyPaste = extrairPixCode(data);
     let qrCodeImage  = extrairQrImg(data);
 
-    // Se a resposta do criar veio sem o copia-e-cola, reconsulta a cobrança.
+    // Se a resposta do criar veio sem o copia-e-cola, reconsulta a cobrança
+    // algumas vezes (o código pode ser gerado de forma assíncrona pela Veno).
     if (!pixCopyPaste && data.id) {
-      const full = await fetchVenoCharge(data.id);
-      if (full) {
-        pixCopyPaste = extrairPixCode(full) || pixCopyPaste;
-        qrCodeImage  = extrairQrImg(full)  || qrCodeImage;
+      for (let tentativa = 0; tentativa < 3 && !pixCopyPaste; tentativa++) {
+        await new Promise(r => setTimeout(r, 700));
+        const full = await fetchVenoCharge(data.id);
+        if (full) {
+          pixCopyPaste = extrairPixCode(full) || pixCopyPaste;
+          qrCodeImage  = extrairQrImg(full)  || qrCodeImage;
+        }
       }
     }
 
@@ -476,10 +480,16 @@ app.get(['/api/pix/:id/status', '/pix/:id/status'], async (req, res) => {
       return res.json({ id, status: 'paid', paid_at: stored.paidAt });
     }
 
+    const force = req.query.force === '1' || req.query.force === 'true';
+
     // Consultou a Veno há pouco → devolve o último resultado sem gastar o limite
+    // (a menos que o cliente peça force=1 para recuperar o código).
     const last = lastVenoCheck.get(id);
-    if (last && Date.now() - last.at < VENO_CHECK_EVERY_MS) {
-      return res.json(last.data);
+    if (!force && last && Date.now() - last.at < VENO_CHECK_EVERY_MS) {
+      const cached = { ...last.data };
+      // Se o cache não tem o código, anexa o que guardamos ao criar o PIX.
+      if (!extrairPixCode(cached) && stored && stored.pixCopyPaste) cached.pix_copy_paste = stored.pixCopyPaste;
+      return res.json(cached);
     }
 
     const { ok, httpStatus, data } = await fetchVenoStatus(id);
@@ -506,6 +516,32 @@ app.get(['/api/pix/:id/status', '/pix/:id/status'], async (req, res) => {
     console.error('[Veno API] Erro status:', err.message);
     res.status(500).json({ error: 'Erro ao consultar status.', details: err.message });
   }
+});
+
+// ─── GET /api/admin/pix-debug/:id — diagnóstico (só leitura) ──────────────────
+// Reconsulta uma cobrança JÁ existente na Veno para ver o que ela devolve.
+// Não cria cobrança nenhuma. Só admin.
+app.get(['/api/admin/pix-debug/:id', '/admin/pix-debug/:id'], panel.requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const charge = await fetchVenoCharge(id);
+    const st = await fetchVenoStatus(id);
+    res.json({
+      id,
+      charge: charge ? {
+        keys: Object.keys(charge),
+        temCodigo: !!extrairPixCode(charge),
+        amostra: (extrairPixCode(charge) || '').slice(0, 18),
+        raw: charge,
+      } : { erro: 'charges/{id} não retornou dados' },
+      status: {
+        ok: st.ok,
+        keys: Object.keys(st.data || {}),
+        temCodigo: !!extrairPixCode(st.data),
+        raw: st.data,
+      },
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ─── POST /api/webhook/veno ───────────────────────────────────────────────────

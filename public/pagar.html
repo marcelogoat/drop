@@ -959,23 +959,34 @@ if (pixId) {
   if (!pixCode) verificarStatus();
   pollInterval = setInterval(verificarStatus, 5000);
 
-  // Rede de segurança: se depois de 16s o código ainda não apareceu, oferece
-  // gerar novamente em vez de deixar o cliente preso em "Carregando...".
+  // Recuperação do código SEM criar nova cobrança: força a reconsulta da MESMA
+  // cobrança na Veno (force=1). Nunca mandamos o cliente gerar outro PIX, pois
+  // isso duplicava cobranças.
   if (!pixCode) {
+    const forcarRecuperacao = () => {
+      if (!pixStringEl.value.includes('Carregando')) return; // código já chegou
+      fetch('/api/pix/' + encodeURIComponent(pixId) + '/status?force=1')
+        .then(r => r.ok ? r.json() : null)
+        .then(s => { if (s && s.pix_copy_paste && pixStringEl.value.includes('Carregando')) setQR(s.pix_copy_paste); })
+        .catch(() => {});
+    };
+    [2500, 6000, 11000, 18000, 26000].forEach(ms => setTimeout(forcarRecuperacao, ms));
+
+    // Se após 32s ainda não veio, orienta o cliente a aguardar/recarregar a MESMA
+    // tela (mesma cobrança) — nunca a gerar um PIX novo.
     setTimeout(() => {
       if (pixStringEl.value && pixStringEl.value.includes('Carregando')) {
-        pixStringEl.value = 'Não foi possível carregar o código PIX.';
+        pixStringEl.value = 'Gerando seu código PIX… aguarde alguns segundos.';
         const box = document.querySelector('.copy-box') || pixStringEl.parentElement;
         if (box && !document.getElementById('pix-retry')) {
-          const a = document.createElement('a');
-          a.id = 'pix-retry';
-          a.href = 'checkout.html' + window.location.search;
-          a.textContent = '↻ Gerar novo código PIX';
-          a.style.cssText = 'display:block;margin-top:12px;text-align:center;font-weight:700;color:#0A734D;text-decoration:underline;font-size:14px;';
-          box.appendChild(a);
+          const d = document.createElement('div');
+          d.id = 'pix-retry';
+          d.style.cssText = 'margin-top:12px;text-align:center;font-size:13px;color:#6B7280;line-height:1.5;';
+          d.innerHTML = 'Está demorando mais que o normal. <a href="javascript:location.reload()" style="color:#0A734D;font-weight:700;text-decoration:underline;">Recarregar esta tela</a> — <strong>não gere outro PIX</strong>, é o mesmo pedido.';
+          box.appendChild(d);
         }
       }
-    }, 16000);
+    }, 32000);
   }
 }
 
