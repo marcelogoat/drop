@@ -164,10 +164,9 @@ app.post(['/api/pix/criar', '/pix/criar'], async (req, res) => {
     const diff = amountCents - products.reduce((s, p) => s + p.price * p.quantity, 0);
     if (diff > 0) products.push({ external_ref: 'frete', name: 'Frete', price: diff, quantity: 1 });
 
-    const body = {
+    const baseBody = {
       amount:       amountCents,
       description:  `Pedido Bazari #${orderId || Date.now()}`,
-      external_id:  `bazari-${orderId || Date.now()}`,
       callback_url: panel.WEBHOOK_URL,
       payer: {
         name:     nome,
@@ -187,36 +186,35 @@ app.post(['/api/pix/criar', '/pix/criar'], async (req, res) => {
       ...(sck          ? { sck }          : {}),
     };
 
-    console.log('[Veno API] Criando cobrança PIX:', JSON.stringify(body));
-
-    const venoRes = await fetch(`${VENO_BASE_URL}/api/v1/pix`, {
-      method:  'POST',
-      headers: { 'Authorization': `Bearer ${VENO_API_KEY}`, 'Content-Type': 'application/json' },
-      body:    JSON.stringify(body),
-      agent:   httpsAgent,
-    });
-
-    const data = await venoRes.json();
-    console.log('[Veno API] Resposta:', JSON.stringify(data));
-
-    if (!venoRes.ok) {
-      return res.status(venoRes.status).json({ error: data?.message || data?.error || 'Erro ao criar PIX', details: data });
+    // A Veno às vezes CRIA a cobrança mas NÃO devolve o código copia-e-cola — e
+    // não há como recuperá-lo depois (nem /charges nem /status trazem o código).
+    // Por isso, se vier sem código, criamos outra cobrança (external_id único)
+    // até vir com código. As cobranças sem código são abandonadas (expiram sozinhas)
+    // e o cliente só vê a que tem código.
+    let data = null, pixCopyPaste = '', qrCodeImage = '', ultimoErro = null, ultimoStatus = 502;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      const body = { ...baseBody, external_id: `bazari-${orderId || Date.now()}-t${tentativa}` };
+      let venoRes;
+      try {
+        venoRes = await fetch(`${VENO_BASE_URL}/api/v1/pix`, {
+          method:  'POST',
+          headers: { 'Authorization': `Bearer ${VENO_API_KEY}`, 'Content-Type': 'application/json' },
+          body:    JSON.stringify(body),
+          agent:   httpsAgent,
+        });
+      } catch (e) { ultimoErro = e.message; continue; }
+      const d = await venoRes.json().catch(() => ({}));
+      if (!venoRes.ok) { ultimoErro = d?.message || d?.error || 'Erro ao criar PIX'; ultimoStatus = venoRes.status; continue; }
+      data = d;
+      pixCopyPaste = extrairPixCode(d);
+      qrCodeImage  = extrairQrImg(d);
+      if (pixCopyPaste) break; // conseguiu o código → usa esta cobrança
+      console.warn(`[Veno API] Cobrança criada SEM código (tentativa ${tentativa}):`, d.id, Object.keys(d));
+      await new Promise(r => setTimeout(r, 400));
     }
 
-    let pixCopyPaste = extrairPixCode(data);
-    let qrCodeImage  = extrairQrImg(data);
-
-    // Se a resposta do criar veio sem o copia-e-cola, reconsulta a cobrança
-    // algumas vezes (o código pode ser gerado de forma assíncrona pela Veno).
-    if (!pixCopyPaste && data.id) {
-      for (let tentativa = 0; tentativa < 3 && !pixCopyPaste; tentativa++) {
-        await new Promise(r => setTimeout(r, 700));
-        const full = await fetchVenoCharge(data.id);
-        if (full) {
-          pixCopyPaste = extrairPixCode(full) || pixCopyPaste;
-          qrCodeImage  = extrairQrImg(full)  || qrCodeImage;
-        }
-      }
+    if (!data || !data.id) {
+      return res.status(ultimoStatus).json({ error: ultimoErro || 'Erro ao criar PIX' });
     }
 
     if (!global._orderCache) global._orderCache = {};
@@ -495,16 +493,10 @@ app.get(['/api/pix/:id/status', '/pix/:id/status'], async (req, res) => {
     const { ok, httpStatus, data } = await fetchVenoStatus(id);
     if (!ok) return res.status(httpStatus).json({ error: data?.message || 'Erro ao consultar status', details: data });
 
-    // Garante que o código copia-e-cola sempre vá para a página de pagamento.
-    // O /status da Veno NÃO traz o código, então tentamos: o que guardamos ao
-    // criar; e, por último, reconsultamos a cobrança completa (charges/{id}).
-    if (!extrairPixCode(data)) {
-      let code = (stored && stored.pixCopyPaste) || '';
-      if (!code) {
-        const full = await fetchVenoCharge(id);
-        if (full) code = extrairPixCode(full);
-      }
-      if (code) data.pix_copy_paste = code;
+    // O /status da Veno NÃO traz o código copia-e-cola. Usamos o que guardamos
+    // ao criar o PIX (a criação já garante uma cobrança com código).
+    if (!extrairPixCode(data) && stored && stored.pixCopyPaste) {
+      data.pix_copy_paste = stored.pixCopyPaste;
     }
 
     lastVenoCheck.set(id, { at: Date.now(), data });
