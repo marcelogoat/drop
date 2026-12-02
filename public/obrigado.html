@@ -677,6 +677,18 @@ src="https://www.facebook.com/tr?id=1715304620163972&ev=PageView&noscript=1"
         }, { eventID: 'purchase-' + pixId });
         console.log('[Meta Pixel] ✅ Purchase (pagamento confirmado pela Veno):', pixId);
       }
+
+      // Google Ads: conversão de Compra — só no PIX pago, com valor real e
+      // transaction_id (nº da cobrança) para o Google nunca contar em dobro.
+      if (typeof gtag !== 'undefined') {
+        gtag('event', 'conversion', {
+          'send_to': 'AW-18536986881/L48CCLPC78MdEIHyj4dF',
+          'value': cleanValue,
+          'currency': 'BRL',
+          'transaction_id': String(pixId || orderId)
+        });
+        console.log('[Google Ads] ✅ Conversão de compra (pagamento confirmado):', pixId);
+      }
     })();
   </script>
 
